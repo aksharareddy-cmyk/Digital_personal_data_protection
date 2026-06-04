@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:15
+    container_name: dpdp_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: Naga123@#
+      POSTGRES_DB: dpdp_platform
+    volumes:
+      - dpdp_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dpdp_platform"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: dpdp_redis
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend.Dockerfile
+    container_name: dpdp_backend
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      DATABASE_URL: postgresql://postgres:Naga123%40%23@postgres:5432/dpdp_platform
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./backend:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  celery:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend.Dockerfile
+    container_name: dpdp_celery
+    depends_on:
+      redis:
+        condition: service_started
+      backend:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://postgres:Naga123%40%23@postgres:5432/dpdp_platform
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./backend:/app
+    command: celery -A app.utils.celery_worker.celery_app worker --loglevel=info --pool=solo
+
+  frontend:
+    build:
+      context: ./frontend/frontend
+      dockerfile: ../../docker/frontend.Dockerfile
+    container_name: dpdp_frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend/frontend:/app
+      - /app/node_modules
+    command: npm run dev -- --host 0.0.0.0 --port 5173
+
+volumes:
+  dpdp_postgres_data:
